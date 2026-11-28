@@ -167,6 +167,7 @@ https://proxy.example.xyz/https://x.com
 - [x] `history.pushState` / `replaceState`：地址栏保持目标站路径，刷新不会掉回主页
 - [x] `MutationObserver` 监听动态插入的节点，补改 `src` / `href` / `poster` / `srcset`
 - [x] 点击与表单提交兜底
+- [x] `location.assign` / `location.replace` / `window.open` 导航兜底改写
 - [x] 阻止 `dns-prefetch` / `preconnect` 泄露真实域名
 
 ### 登录与请求完整性
@@ -191,6 +192,7 @@ https://proxy.example.xyz/https://x.com
 ### 路由与诊断
 
 - [x] 三种入口写法 + 裸路径模式 + Referer 兜底（SPA 的相对请求会挂回正确站点）
+- [x] **跳转自愈**：站点用根相对地址跳转（YouTube 搜索 `/results?search_query=…`、登录回跳等）时，Worker 用 `__px_t` Cookie 记住目标站点，自动 302 回规范地址，不再掉回代理首页
 - [x] **诊断接口** `/__diag?url=...`：直接返回上游状态码、关键响应头、正文开头，白屏时第一手排查工具
 
 ### 反指纹与反检测（继承自上游项目）

@@ -341,6 +341,27 @@ async function handleRequest(event) {
     const parsedTargetUrl = resolved.url;
     const host = parsedTargetUrl.hostname;
 
+    // 跳转自愈：站点用相对地址（/results?q=…）跳转时地址栏会丢掉目标站点，
+    // 这里统一 302 回规范地址（裸路径模式 → 目标原始路径；前缀模式 → /https://目标/路径）
+    if (!resolved.prefixed && isDocumentNavigation(request)) {
+      // 裸路径模式下沿用裸路径（前缀地址本来就会被 302 到裸路径，避免多跳）；
+      // 关掉裸路径模式时统一回到 /https://目标/路径 的前缀形式
+      const useBare = PROXY_REWRITE.BARE_PATH_MODE;
+      const canonical = useBare
+        ? (parsedTargetUrl.pathname || '/') + parsedTargetUrl.search
+        : buildProxyUrl(parsedTargetUrl.toString(), url);
+      if (canonical !== url.pathname + url.search) {
+        return new Response(null, {
+          status: 302,
+          headers: {
+            'Location': canonical,
+            'Set-Cookie': targetCookieHeader(parsedTargetUrl.origin),
+            'Cache-Control': 'no-store'
+          }
+        });
+      }
+    }
+
     // 裸路径模式：顶层页面导航 302 到目标站的真实路径，
     // 这样前端路由站点（X 的 /i/jf/onboarding/web 登录弹窗）才能按 location.pathname 正确匹配
     if (PROXY_REWRITE.BARE_PATH_MODE && resolved.prefixed && isDocumentNavigation(request)) {
@@ -349,7 +370,7 @@ async function handleRequest(event) {
         status: 302,
         headers: {
           'Location': barePath,
-          'Set-Cookie': `${PROXY_REWRITE.BARE_PATH_COOKIE}=${encodeURIComponent(parsedTargetUrl.origin)}; Path=/; Max-Age=31536000; SameSite=Lax; Secure`,
+          'Set-Cookie': targetCookieHeader(parsedTargetUrl.origin),
           'Cache-Control': 'no-store'
         }
       });
@@ -435,6 +456,11 @@ async function handleRequest(event) {
       responseHeaders.delete('X-WebKit-CSP');
     }
 
+    // 记住目标站点：站点后续用相对地址跳转时（搜索、登录回跳等）才能还原
+    if (isHtmlContentType(contentType)) {
+      responseHeaders.append('Set-Cookie', targetCookieHeader(parsedTargetUrl.origin));
+    }
+
     // 添加安全头
     applySafeHeaders(responseHeaders);
 
@@ -509,6 +535,16 @@ function isDocumentNavigation(request) {
   if (dest) return dest === 'document';
   const accept = (request.headers.get('Accept') || '').toLowerCase();
   return accept.includes('text/html');
+}
+
+/**
+
+ * 生成“记住目标站点”的 Set-Cookie
+ * @param {string} origin
+ * @return {string}
+ */
+function targetCookieHeader(origin) {
+  return `${PROXY_REWRITE.BARE_PATH_COOKIE}=${encodeURIComponent(origin)}; Path=/; Max-Age=31536000; SameSite=Lax; Secure`;
 }
 
 /**
@@ -1956,7 +1992,22 @@ function generateInjectedScript(options) {
         if (next !== action) f.setAttribute('action', next);
       }, true);
 
-      // 7) 运行时动态插入的节点补改一次
+      // 7) 导航兜底：location.assign / replace / window.open 也改写
+      try {
+        const origAssign = Location.prototype.assign;
+        const origReplace = Location.prototype.replace;
+        Location.prototype.assign = function(url) { return origAssign.call(this, px(url)); };
+        Location.prototype.replace = function(url) { return origReplace.call(this, px(url)); };
+      } catch (e) {}
+      try {
+        const origOpen = window.open;
+        window.open = function(url, ...rest) {
+          try { url = px(url); } catch (e) {}
+          return origOpen.call(this, url, ...rest);
+        };
+      } catch (e) {}
+
+      // 8) 运行时动态插入的节点补改一次
       if (${PROXY_REWRITE.WATCH_DOM ? 'true' : 'false'}) {
         const FIX_TAGS = { img: 1, script: 1, link: 1, iframe: 1, source: 1, video: 1, audio: 1, embed: 1, object: 1 };
         const fixNode = node => {
