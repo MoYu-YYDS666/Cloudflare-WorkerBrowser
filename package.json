@@ -1,0 +1,9 @@
+{
+  "name": "cloudflare-worker-browser",
+  "version": "1.0.0",
+  "private": true,
+  "description": "单文件 Cloudflare Worker：全站资源改写代理，支持登录",
+  "engines": {
+    "node": ">=18"
+  }
+}
